@@ -7,6 +7,7 @@ import inspect
 import functools
 from pathlib import Path
 from dataclasses import dataclass
+from itertools import count
 from typing import Any, Callable, List, Optional, Union, Iterable
 from collections import defaultdict
 import triton.testing as tt
@@ -186,7 +187,16 @@ def dump_inputs(
     overwrite: bool = False,
     compress_all: bool = True,
     do_not_hash: Optional[Iterable[str]] = None,
+    sampling: str = "all",
 ):
+    """Dump unique input signatures, optionally sampling calls 1, 2, 4, and so on.
+
+    With ``sampling="power_of_2"``, each decorated function counts its own
+    dump-enabled calls per process, including calls whose inputs are cached.
+    """
+    if sampling not in ("all", "power_of_2"):
+        raise ValueError(f"sampling must be 'all' or 'power_of_2', got {sampling!r}")
+
     if isinstance(do_not_hash, str):
         do_not_hash = (do_not_hash,)
     else:
@@ -196,6 +206,7 @@ def dump_inputs(
         sig = inspect.signature(func)
         func_name = get_func_name(func)
         cache = set()
+        call_counts = {} if sampling == "power_of_2" else None
         _initialized = False
 
         unknown = set(do_not_hash) - set(sig.parameters)
@@ -220,9 +231,19 @@ def dump_inputs(
         @functools.wraps(func)
         def wrapper(*args, dump=True, **kwargs):
             nonlocal _initialized
-            # @replay_inputs don't dump inputs by dump_inputs=False to avoid affecting benchmark
+            # Replay and benchmark calls can bypass input dumping.
             if not dump:
                 return func(*args, **kwargs)
+
+            if call_counts is not None:
+                pid = os.getpid()
+                call_count = call_counts.get(pid)
+                if call_count is None:
+                    call_count = call_counts.setdefault(pid, count(1))
+                call_index = next(call_count)
+                # Powers of two have exactly one bit set.
+                if call_index & (call_index - 1):
+                    return func(*args, **kwargs)
 
             bound = sig.bind(*args, **kwargs)
             bound.apply_defaults()
@@ -268,6 +289,7 @@ def dump_inputs(
             "overwrite": overwrite,
             "compress_all": compress_all,
             "do_not_hash": do_not_hash,
+            "sampling": sampling,
         }
         return wrapper
 
