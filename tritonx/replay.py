@@ -685,8 +685,8 @@ def replay_inputs(
                 else:
                     q = quantiles
 
-                # return tt.do_bench(run, warmup=warmup, rep=rep, quantiles=q)
-                return tt.do_bench(run, quantiles=q), flops, peak_flops, bytes, peak_bytes
+                # return tt.do_bench(run, quantiles=q), flops, peak_flops, bytes, peak_bytes
+                return tt.do_bench_cudagraph(run, quantiles=q, rep=100), flops, peak_flops, bytes, peak_bytes
 
             ret = _bench.run(
                 show_plots=show_plots,
